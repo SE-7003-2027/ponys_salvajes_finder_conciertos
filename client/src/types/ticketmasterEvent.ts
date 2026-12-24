@@ -5,6 +5,22 @@ interface TicketmasterImage {
   height?: number;
 }
 
+export interface TicketmasterClassification {
+  primary?: boolean;
+  segment?: { name?: string };
+  genre?: { name?: string };
+  subGenre?: { name?: string };
+}
+
+export interface TicketmasterAttraction {
+  id: string;
+  name: string;
+  images?: TicketmasterImage[];
+  classifications?: TicketmasterClassification[];
+  info?: string;
+  description?: string;
+}
+
 export interface TicketmasterEvent {
   id: string;
   name: string;
@@ -16,8 +32,9 @@ export interface TicketmasterEvent {
       localDate?: string;
     };
   };
+  classifications?: TicketmasterClassification[];
   _embedded?: {
-    attractions?: Array<{ id: string; name: string }>;
+    attractions?: TicketmasterAttraction[];
     venues?: Array<{
       name: string;
       city?: { name?: string };
