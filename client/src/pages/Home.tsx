@@ -2,9 +2,21 @@ import { useState, useEffect, useCallback } from 'react';
 import { Navbar } from '../components/Navbar';
 import { ConcertGrid } from '../components/ConcertGrid';
 import { PersonalizedRecommendations } from '../components/PersonalizedRecommendations';
-import { getRecommendedEvents, searchEvents } from '../services/event-service';
-import { mapEvents } from '../services/ticketmaster';
+import { Filter } from '../components/Filter';
+
+import {
+  getRecommendedEvents,
+  searchEvents,
+} from '../services/event-service';
+
+import {
+  mapEvents,
+  fetchMusicEvents,
+  type EventFilters,
+} from '../services/ticketmaster';
+
 import { useDebounce } from '../hooks/useDebounce';
+
 import type { SearchSuggestion } from '../components/SearchBar';
 import type { Concert } from '../types/concert';
 
@@ -15,30 +27,50 @@ export function Home() {
   const [concerts, setConcerts] = useState<Concert[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+
   const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const [filters, setFilters] = useState<EventFilters>({
+    city: '',
+    startDate: '',
+    endDate: '',
+    genre: '',
+  });
+
   const debouncedQuery = useDebounce(query, SEARCH_DEBOUNCE_MS);
+
+  const hasFilters = Object.values(filters).some(Boolean);
 
   const handleSuggestionsChange = useCallback(
     (next: SearchSuggestion[], isLoading: boolean) => {
       setSuggestions(next);
       setSuggestionsLoading(isLoading);
-    }, [],
+    },
+    [],
   );
 
-  // State to track if the current user has already linked their Spotify account
+  // Estado de conexión con Spotify.
   const [isSpotifyLinked, setIsSpotifyLinked] = useState(false);
 
-  // Effect to verify the Spotify linking status when the component mounts
+  // Verificar si el usuario tiene Spotify vinculado.
   useEffect(() => {
     const checkSpotifyStatus = async () => {
       const token = localStorage.getItem('token');
+
       if (!token) return;
 
       try {
-        const response = await fetch('http://localhost:3000/api/account/status', {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        const response = await fetch(
+          'http://localhost:3000/api/account/status',
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          },
+        );
 
         if (response.ok) {
           const data = await response.json();
@@ -52,45 +84,106 @@ export function Home() {
     checkSpotifyStatus();
   }, []);
 
-  // Effect to handle searching vs fetching recommended events based on user input
+  // Buscar conciertos según el texto y los filtros seleccionados.
   useEffect(() => {
-    if (suggestions.length > 0 || suggestionsLoading) return;
+    // Si no hay filtros y existen sugerencias,
+    // dejamos que SearchBar muestre sus resultados.
+    if (
+      !hasFilters &&
+      (suggestions.length > 0 || suggestionsLoading)
+    ) {
+      setLoading(false);
+      return;
+    }
+
     let isMounted = true;
+
     setLoading(true);
 
-    const shouldSearch = debouncedQuery.trim().length >= MIN_QUERY_LENGTH;
+    const shouldSearch =
+      debouncedQuery.trim().length >= MIN_QUERY_LENGTH;
 
-    (shouldSearch
-      ? searchEvents(debouncedQuery)
-      : getRecommendedEvents()
-    ).then((results) => {
-      if (isMounted) {
-        setConcerts(results);
-        setLoading(false);
+    const loadEvents = async () => {
+      try {
+        let results: Concert[];
+
+        if (shouldSearch) {
+          // Búsqueda por artista o nombre del concierto.
+          results = await searchEvents(debouncedQuery, filters);
+        } else if (hasFilters) {
+          // Búsqueda únicamente con filtros.
+          const rawEvents = await fetchMusicEvents(undefined, filters);
+          results = mapEvents(rawEvents);
+        } else {
+          // Recomendaciones normales.
+          results = await getRecommendedEvents();
+        }
+
+        if (isMounted) {
+          setConcerts(results);
+        }
+      } catch (error) {
+        console.error('Error loading concerts:', error);
+
+        if (isMounted) {
+          setConcerts([]);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
       }
-    });
+    };
+
+    loadEvents();
 
     return () => {
       isMounted = false;
     };
-  }, [debouncedQuery, suggestions.length, suggestionsLoading]);
+  }, [
+    debouncedQuery,
+    suggestions.length,
+    suggestionsLoading,
+    filters,
+    hasFilters,
+  ]);
 
+  // Convertir las sugerencias de eventos a Concert.
   const suggestionConcerts: Concert[] = suggestions
-    .filter((s): s is { kind: 'event'; item: any } => s.kind === 'event')
+    .filter(
+      (s): s is { kind: 'event'; item: any } =>
+        s.kind === 'event',
+    )
     .map((s) => mapEvents([s.item])[0]);
-  const showSuggestionGrid = suggestions.length > 0 || suggestionsLoading;
-  const gridConcerts = showSuggestionGrid ? suggestionConcerts : concerts;
 
-  // Handler for linking a Spotify account from an active session
+  // Las sugerencias no deben reemplazar resultados filtrados.
+  const showSuggestionGrid =
+    !hasFilters &&
+    (suggestions.length > 0 || suggestionsLoading);
+
+  const gridConcerts = showSuggestionGrid
+    ? suggestionConcerts
+    : concerts;
+
+  // Vincular cuenta de Spotify.
   const handleSpotifyLink = () => {
     const clientId = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
-    const redirectUri = 'http://127.0.0.1:5173/spotify/callback';
-    const scope = 'user-read-private user-read-email user-top-read';
 
-    // We add state=link to differentiate this action from a standard login
+    const redirectUri =
+      'http://127.0.0.1:5173/spotify/callback';
+
+    const scope =
+      'user-read-private user-read-email user-top-read';
+
     const state = 'link';
 
-    const authUrl = `https://accounts.spotify.com/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(scope)}&state=${state}`;
+    const authUrl =
+      `https://accounts.spotify.com/authorize?` +
+      `client_id=${clientId}` +
+      `&response_type=code` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&scope=${encodeURIComponent(scope)}` +
+      `&state=${state}`;
 
     window.location.href = authUrl;
   };
@@ -98,24 +191,56 @@ export function Home() {
   return (
     <main className="min-h-screen bg-black text-white font-sans p-6">
       <div className="max-w-6xl mx-auto w-full">
-        <header className="border-b border-line pb-6 mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <header className="
+          border-b border-line pb-6 mb-8
+          flex flex-col md:flex-row
+          justify-between items-start md:items-center gap-4
+        ">
           <div className="w-full md:w-auto">
-            <h1 className="text-2xl font-bold mb-4">Concert Finder 🐴</h1>
-            <Navbar
-              query={query}
-              onSearch={setQuery}
-              onSuggestionsChange={handleSuggestionsChange} />
+            <h1 className="text-2xl font-bold mb-4">
+              Concert Finder 🐴
+            </h1>
+
+            <div className="flex items-center gap-2">
+              <div className="w-full md:w-96">
+                <Navbar
+                  query={query}
+                  onSearch={setQuery}
+                  onSuggestionsChange={handleSuggestionsChange}
+                />
+              </div>
+
+              <Filter
+                isOpen={filtersOpen}
+                onClick={() =>
+                  setFiltersOpen((prev) => !prev)
+                }
+                onApply={setFilters}
+              />
+            </div>
           </div>
 
-          {/* Conditional rendering based on Spotify connection status */}
+          {/* Estado de conexión de Spotify. */}
           {isSpotifyLinked ? (
-            <div className="px-4 py-2 rounded-lg bg-[#1DB954]/20 border border-[#1DB954] text-[#1DB954] font-bold text-sm flex items-center gap-2">
-              <span>✓</span> Spotify Connected
+            <div className="
+              px-4 py-2 rounded-lg
+              bg-[#1DB954]/20 border border-[#1DB954]
+              text-[#1DB954] font-bold text-sm
+              flex items-center gap-2
+            ">
+              <span>✓</span>
+              Spotify Connected
             </div>
           ) : (
             <button
               onClick={handleSpotifyLink}
-              className="px-4 py-2 rounded-lg bg-[#1DB954] hover:bg-[#1ed760] text-black font-bold text-sm transition-colors shadow-md flex items-center gap-2 cursor-pointer"
+              className="
+                px-4 py-2 rounded-lg
+                bg-[#1DB954] hover:bg-[#1ed760]
+                text-black font-bold text-sm
+                transition-colors shadow-md
+                flex items-center gap-2 cursor-pointer
+              "
             >
               Link Spotify Account
             </button>
@@ -124,17 +249,26 @@ export function Home() {
 
         <PersonalizedRecommendations
           enabled={isSpotifyLinked}
-          isSearching={query.trim().length >= MIN_QUERY_LENGTH}
+          isSearching={
+            query.trim().length >= MIN_QUERY_LENGTH
+          }
         />
 
-        {loading || suggestionsLoading ? (
-          <div className="text-center py-10 font-mono text-gray-400">
+        {/* Resultados de conciertos. */}
+        {loading || (!hasFilters && suggestionsLoading) ? (
+          <div className="
+            text-center py-10
+            font-mono text-gray-400
+          ">
             Looking for real concerts...
           </div>
         ) : gridConcerts.length === 0 ? (
-          <div className="text-center py-10 font-mono text-gray-500">
-            {query.trim()
-              ? `No concerts were found for "${query}".`
+          <div className="
+            text-center py-10
+            font-mono text-gray-500
+          ">
+            {query.trim() || hasFilters
+              ? 'No concerts were found with the selected criteria.'
               : 'No recommended concerts available at the moment.'}
           </div>
         ) : (
