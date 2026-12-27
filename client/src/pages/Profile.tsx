@@ -1,7 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { IoArrowBackOutline, IoCheckmarkOutline } from 'react-icons/io5';
 import { useGenres } from '../hooks/useGenres';
+import {
+  FavoriteArtistsCard,
+  normalizeArtists,
+  type FavoriteArtist,
+} from '../components/FavoriteArtistsCard';
 
 const API_BASE_URL = 'http://localhost:3000';
 
@@ -31,18 +36,25 @@ export function Profile() {
   // Load music genres from the backend (Ticketmaster-backed with fallback)
   const { genres: availableGenres } = useGenres();
 
-  // State for account info and saved/selected music preferences
+  // State for account info, genres, and initial favorite artists
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [savedGenres, setSavedGenres] = useState<string[]>([]);
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
+  const [initialArtists, setInitialArtists] = useState<FavoriteArtist[]>([]);
 
-  // UI feedback states
+  // UI feedback states for account loading and genre preferences
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
-  // Load account info and saved manual music preferences on mount
+  // Clear session token and redirect to login on unauthorized responses
+  const handleUnauthorized = useCallback(() => {
+    localStorage.removeItem('token');
+    navigate('/');
+  }, [navigate]);
+
+  // Load account info, saved genres, and saved favorite artists on mount
   useEffect(() => {
     const token = localStorage.getItem('token');
 
@@ -57,30 +69,37 @@ export function Profile() {
       try {
         const headers = { Authorization: `Bearer ${token}` };
 
-        const [profileRes, prefsRes] = await Promise.all([
+        const [profileRes, prefsRes, artistsRes] = await Promise.all([
           fetch(`${API_BASE_URL}/api/account/profile`, { headers }),
           fetch(`${API_BASE_URL}/api/preferences`, { headers }),
+          fetch(`${API_BASE_URL}/api/preferences/artists`, { headers }),
         ]);
 
-        // Clear invalid or expired session tokens and redirect to login
-        if (profileRes.status === 401 || prefsRes.status === 401) {
-          localStorage.removeItem('token');
-          navigate('/');
+        if (
+          profileRes.status === 401 ||
+          prefsRes.status === 401 ||
+          artistsRes.status === 401
+        ) {
+          handleUnauthorized();
           return;
         }
 
-        if (!profileRes.ok || !prefsRes.ok) {
+        if (!profileRes.ok || !prefsRes.ok || !artistsRes.ok) {
           throw new Error('Failed to load profile information.');
         }
 
         const profileData = (await profileRes.json()) as AccountProfile;
         const prefsData = (await prefsRes.json()) as { genres?: unknown };
+        const artistsData = (await artistsRes.json()) as { artists?: unknown };
+
         const validGenres = normalizeGenres(prefsData.genres);
+        const validArtists = normalizeArtists(artistsData.artists);
 
         if (isMounted) {
           setProfile(profileData);
           setSavedGenres(validGenres);
           setSelectedGenres(validGenres);
+          setInitialArtists(validArtists);
         }
       } catch (error) {
         console.error('Error loading profile:', error);
@@ -103,7 +122,7 @@ export function Profile() {
     return () => {
       isMounted = false;
     };
-  }, [navigate]);
+  }, [navigate, handleUnauthorized]);
 
   // Toggle a genre chip in the local selection
   const toggleGenre = (genre: string) => {
@@ -117,7 +136,7 @@ export function Profile() {
     );
   };
 
-  // Reset local selection before saving
+  // Reset local genre selection before saving
   const handleClearSelection = () => {
     setSuccessMessage('');
     setErrorMessage('');
@@ -128,7 +147,7 @@ export function Profile() {
   const handleSavePreferences = async () => {
     const token = localStorage.getItem('token');
     if (!token) {
-      navigate('/');
+      handleUnauthorized();
       return;
     }
 
@@ -147,8 +166,7 @@ export function Profile() {
       });
 
       if (response.status === 401) {
-        localStorage.removeItem('token');
-        navigate('/');
+        handleUnauthorized();
         return;
       }
 
@@ -207,7 +225,7 @@ export function Profile() {
               className="text-sm text-gray-400 hover:text-white transition-colors inline-flex items-center gap-1.5 w-fit"
             >
               <IoArrowBackOutline className="w-4 h-4" />
-              Back to Concert Finder
+              Back to Home
             </Link>
             <h1 className="text-2xl font-bold tracking-tight">My Profile</h1>
           </div>
@@ -369,6 +387,12 @@ export function Profile() {
                 </button>
               </div>
             </section>
+
+            {/* Manual favorite artists and bands card */}
+            <FavoriteArtistsCard
+              initialArtists={initialArtists}
+              onUnauthorized={handleUnauthorized}
+            />
           </>
         )}
       </div>
