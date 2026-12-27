@@ -8,3 +8,11 @@ CREATE TABLE account (
     spotify_access_token TEXT,
     spotify_refresh_token TEXT
 );
+
+
+CREATE TABLE account_genre (
+    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+    genre VARCHAR(50) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (account_id, genre)
+);
