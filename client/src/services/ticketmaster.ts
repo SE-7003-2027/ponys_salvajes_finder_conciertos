@@ -1,5 +1,12 @@
 import type { Concert } from '../types/concert';
-import type { TicketmasterEvent } from '../types/ticketmasterEvent';
+import type {
+  TicketmasterAttraction,
+  TicketmasterClassification,
+  TicketmasterEvent,
+} from '../types/ticketmasterEvent';
+
+// Re-export so existing imports from this module keep working
+export type { TicketmasterAttraction };
 
 const TM_BASE_URL = 'https://app.ticketmaster.com/discovery/v2';
 const TM_API_KEY = import.meta.env.VITE_TICKETMASTER_API_KEY ?? '';
@@ -16,20 +23,7 @@ export interface EventFilters {
   genre: string;
 }
 
-export interface TicketmasterAttraction {
-  id: string;
-  name: string;
-  images?: Array<{ url: string }>;
-  classifications?: Array<{
-    primary?: boolean;
-    segment?: { name?: string };
-    genre?: { name?: string };
-    subGenre?: { name?: string };
-  }>;
-  info?: string;
-  description?: string;
-}
-
+// Generic wrapper for Ticketmaster Discovery API GET requests
 async function tmGet<T>(
   path: string,
   params: Record<string, string> = {},
@@ -50,14 +44,10 @@ async function tmGet<T>(
 
 interface ClassifiedEntity {
   name?: string;
-  classifications?: Array<{
-    primary?: boolean;
-    segment?: { name?: string };
-    genre?: { name?: string };
-    subGenre?: { name?: string };
-  }>;
+  classifications?: TicketmasterClassification[];
 }
 
+// Verify that an event or attraction belongs to the music segment
 export function isMusicEntity(entity: ClassifiedEntity): boolean {
   const cls =
     entity.classifications?.find((c) => c.primary) ??
@@ -77,6 +67,7 @@ export function isMusicEntity(entity: ClassifiedEntity): boolean {
   return segment === 'music';
 }
 
+// Check whether an event matches the search query by title or musical artist name
 export function eventMatchesByArtistOrTitle(
   event: TicketmasterEvent,
   query: string,
@@ -105,62 +96,7 @@ export function eventMatchesByArtistOrTitle(
   return false;
 }
 
-function normalize(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]/g, '');
-}
-
-const GENRE_ALIASES: Record<string, string[]> = {
-  alternative: ['alternativerock', 'alternative'],
-  blues: ['blues'],
-  classical: ['classical', 'classicalmusic'],
-  country: ['country'],
-  danceelectronic: ['danceelectronic', 'electronic', 'dance', 'edm'],
-  folk: ['folk'],
-  hiphoprap: ['hiphoprap', 'hiphop', 'rap'],
-  jazz: ['jazz'],
-  latin: ['latin'],
-  metal: ['metal'],
-  pop: ['pop'],
-  rb: ['rb', 'randb', 'rnb', 'soul'],
-  reggae: ['reggae'],
-  rock: ['rock'],
-  world: ['world'],
-};
-
-function matchesSelectedGenre(candidate: string, selected: string): boolean {
-  if (candidate === selected) return true;
-  return (GENRE_ALIASES[selected] ?? []).includes(candidate);
-}
-
-function collectClassifications(event: TicketmasterEvent) {
-  const fromRoot = event.classifications ?? [];
-  const fromAttractions = (event._embedded?.attractions ?? []).flatMap(
-    (a) => a.classifications ?? [],
-  );
-  return [...fromRoot, ...fromAttractions];
-}
-
-function eventMatchesGenre(event: TicketmasterEvent, genre: string): boolean {
-  const selected = normalize(genre);
-  if (!selected) return true;
-
-  const classifications = collectClassifications(event);
-
-  return classifications.some((cls) => {
-    const genreName = normalize(cls.genre?.name ?? '');
-    const subGenreName = normalize(cls.subGenre?.name ?? '');
-
-    return (
-      matchesSelectedGenre(genreName, selected) ||
-      matchesSelectedGenre(subGenreName, selected)
-    );
-  });
-}
-
+// Exact local-date range filter to remove boundary events pulled by the UTC buffer
 function eventMatchesDateRange(
   event: TicketmasterEvent,
   startDate: string,
@@ -177,37 +113,48 @@ function eventMatchesDateRange(
   return true;
 }
 
+// Build Ticketmaster query parameters so filtering happens before the page size cap
 function buildFilterParams(
   filters?: EventFilters,
 ): Record<string, string> {
   const params: Record<string, string> = {};
 
-  if (filters?.city.trim()) {
+  if (filters?.city?.trim()) {
     params.city = filters.city.trim();
   }
 
-  // Margen de 1 día en UTC para cubrir cualquier zona horaria del concierto
+  // Send the selected genre directly to Ticketmaster so it handles genre/subgenre matching
+  const genre = filters?.genre?.trim();
+  if (genre) {
+    params.segmentName = 'Music';
+    params.classificationName = genre;
+  } else {
+    params.classificationName = 'music';
+  }
+
+  // Tight UTC buffer (-14h / +12h) covers UTC+14 through UTC-12 while reducing
+  // off-date events competing for the 12-result quota
   if (filters?.startDate) {
     const start = new Date(`${filters.startDate}T00:00:00Z`);
-    start.setUTCDate(start.getUTCDate() - 1);
+    start.setUTCHours(start.getUTCHours() - 14);
     params.startDateTime = start.toISOString().replace(/\.\d{3}Z$/, 'Z');
   }
 
   if (filters?.endDate) {
     const end = new Date(`${filters.endDate}T23:59:59Z`);
-    end.setUTCDate(end.getUTCDate() + 1);
+    end.setUTCHours(end.getUTCHours() + 12);
     params.endDateTime = end.toISOString().replace(/\.\d{3}Z$/, 'Z');
   }
 
   return params;
 }
 
+// Fetch music events using optional keyword search and server-side filters
 export async function fetchMusicEvents(
   keyword?: string,
   filters?: EventFilters,
 ): Promise<TicketmasterEvent[]> {
   const params: Record<string, string> = {
-    classificationName: 'music',
     size: String(PAGE_SIZE),
     ...buildFilterParams(filters),
   };
@@ -219,14 +166,12 @@ export async function fetchMusicEvents(
   const data = await tmGet<EventsResponse>('/events.json', params);
   const events = data._embedded?.events ?? [];
 
-  const filtered = events.filter(
-    (event) =>
-      eventMatchesGenre(event, filters?.genre ?? '') &&
-      eventMatchesDateRange(
-        event,
-        filters?.startDate ?? '',
-        filters?.endDate ?? '',
-      ),
+  const filtered = events.filter((event) =>
+    eventMatchesDateRange(
+      event,
+      filters?.startDate ?? '',
+      filters?.endDate ?? '',
+    ),
   );
 
   return keyword?.trim()
@@ -248,6 +193,7 @@ export interface TicketmasterSuggestions {
   attractions: TicketmasterAttraction[];
 }
 
+// Fetch autocomplete event and artist suggestions restricted to music
 export async function fetchMusicSuggestions(
   keyword: string,
 ): Promise<TicketmasterSuggestions> {
@@ -268,32 +214,30 @@ export async function fetchMusicSuggestions(
   };
 }
 
+// Fetch music events for a specific Ticketmaster attraction with server-side filters
 export async function fetchMusicEventsByAttraction(
   attractionId: string,
   filters?: EventFilters,
 ): Promise<TicketmasterEvent[]> {
   const params: Record<string, string> = {
     attractionId,
-    classificationName: 'music',
     size: String(PAGE_SIZE),
     ...buildFilterParams(filters),
   };
 
   const data = await tmGet<EventsResponse>('/events.json', params);
-
   const events = data._embedded?.events ?? [];
 
-  return events.filter(
-    (event) =>
-      eventMatchesGenre(event, filters?.genre ?? '') &&
-      eventMatchesDateRange(
-        event,
-        filters?.startDate ?? '',
-        filters?.endDate ?? '',
-      ),
+  return events.filter((event) =>
+    eventMatchesDateRange(
+      event,
+      filters?.startDate ?? '',
+      filters?.endDate ?? '',
+    ),
   );
 }
 
+// Fetch details for a single Ticketmaster attraction by ID
 export function fetchAttraction(
   artistId: string,
 ): Promise<TicketmasterAttraction> {
@@ -302,6 +246,7 @@ export function fetchAttraction(
   );
 }
 
+// Map raw Ticketmaster events into the app's Concert view model
 export function mapEvents(rawEvents: TicketmasterEvent[]): Concert[] {
   return rawEvents.map((event): Concert => {
     const venueObj = event._embedded?.venues?.[0];
