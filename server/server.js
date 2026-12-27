@@ -119,6 +119,25 @@ async function getMusicGenres() {
   return pendingGenresFetch;
 }
 
+// Allow only nullish or valid http/https image URLs when persisting favorite artists
+function sanitizeImageUrl(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') return undefined;
+
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    return trimmed;
+  } catch {
+    return undefined;
+  }
+}
+
 // --- Encryption Utilities ---
 // Ensure this key is defined in your server/.env file (must be exactly 32 bytes for AES-256)
 const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'default_key_must_be_changed_32b';
@@ -436,6 +455,91 @@ app.put('/api/preferences', authenticateToken, async (req, res) => {
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('Error updating preferences:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  } finally {
+    client.release();
+  }
+});
+
+// Endpoint 7: Retrieve the authenticated user's manually saved favorite artists/bands
+app.get('/api/preferences/artists', authenticateToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT artist_id, artist_name, image_url FROM account_artist WHERE account_id = $1 ORDER BY artist_name ASC',
+      [req.accountId]
+    );
+
+    res.json({
+      artists: result.rows.map((row) => ({
+        id: row.artist_id,
+        name: row.artist_name,
+        imageUrl: row.image_url,
+      })),
+    });
+  } catch (error) {
+    console.error('Error fetching favorite artists:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Endpoint 8: Replace the authenticated user's manually saved favorite artists/bands
+app.put('/api/preferences/artists', authenticateToken, async (req, res) => {
+  const artists = req.body?.artists;
+
+  if (!Array.isArray(artists)) {
+    return res.status(400).json({ error: 'artists must be an array' });
+  }
+
+  const normalized = [];
+  const seenIds = new Set();
+
+  for (const item of artists) {
+    if (!item || typeof item !== 'object') {
+      return res.status(400).json({ error: 'Each artist must be an object with id and name' });
+    }
+
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    const imageUrl = sanitizeImageUrl(item.imageUrl);
+
+    if (!id || id.length > 50 || !name || name.length > 255 || imageUrl === undefined) {
+      return res.status(400).json({ error: 'Invalid artist values' });
+    }
+
+    if (!seenIds.has(id)) {
+      seenIds.add(id);
+      normalized.push({ id, name, imageUrl });
+    }
+  }
+
+  normalized.sort((a, b) => a.name.localeCompare(b.name));
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM account_artist WHERE account_id = $1', [req.accountId]);
+
+    if (normalized.length > 0) {
+      const artistIds = normalized.map((artist) => artist.id);
+      const artistNames = normalized.map((artist) => artist.name);
+      const imageUrls = normalized.map((artist) => artist.imageUrl);
+
+      await client.query(
+        `INSERT INTO account_artist (account_id, artist_id, artist_name, image_url)
+         SELECT $1::integer, a.artist_id, a.artist_name, a.image_url
+         FROM UNNEST($2::text[], $3::text[], $4::text[]) AS a(artist_id, artist_name, image_url)`,
+        [req.accountId, artistIds, artistNames, imageUrls]
+      );
+    }
+
+    await client.query('COMMIT');
+    res.json({
+      message: 'Favorite artists updated successfully',
+      artists: normalized,
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Error updating favorite artists:', error);
     res.status(500).json({ error: 'Internal server error' });
   } finally {
     client.release();
