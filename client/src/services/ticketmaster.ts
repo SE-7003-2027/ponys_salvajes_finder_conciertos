@@ -144,18 +144,37 @@ function collectClassifications(event: TicketmasterEvent) {
   return [...fromRoot, ...fromAttractions];
 }
 
+function eventMatchesGenre(event: TicketmasterEvent, genre: string): boolean {
+  const selected = normalize(genre);
+  if (!selected) return true;
 
+  const classifications = collectClassifications(event);
 
-function localDateToUTC(date: string, endOfDay = false): string {
-  const [year, month, day] = date.split('-').map(Number);
-  const localDate = endOfDay
-    ? new Date(year, month - 1, day + 1)
-    : new Date(year, month - 1, day);
+  return classifications.some((cls) => {
+    const genreName = normalize(cls.genre?.name ?? '');
+    const subGenreName = normalize(cls.subGenre?.name ?? '');
 
-  if (endOfDay) {
-    localDate.setMilliseconds(-1);
-  }
-  return localDate.toISOString().replace(/\.\d{3}Z$/, 'Z');
+    return (
+      matchesSelectedGenre(genreName, selected) ||
+      matchesSelectedGenre(subGenreName, selected)
+    );
+  });
+}
+
+function eventMatchesDateRange(
+  event: TicketmasterEvent,
+  startDate: string,
+  endDate: string,
+): boolean {
+  if (!startDate && !endDate) return true;
+
+  const eventDate = event.dates?.start?.localDate;
+  if (!eventDate) return false;
+
+  if (startDate && eventDate < startDate) return false;
+  if (endDate && eventDate > endDate) return false;
+
+  return true;
 }
 
 function buildFilterParams(
@@ -167,12 +186,17 @@ function buildFilterParams(
     params.city = filters.city.trim();
   }
 
+  // Margen de 1 día en UTC para cubrir cualquier zona horaria del concierto
   if (filters?.startDate) {
-    params.startDateTime = localDateToUTC(filters.startDate);
+    const start = new Date(`${filters.startDate}T00:00:00Z`);
+    start.setUTCDate(start.getUTCDate() - 1);
+    params.startDateTime = start.toISOString().replace(/\.\d{3}Z$/, 'Z');
   }
 
   if (filters?.endDate) {
-    params.endDateTime = localDateToUTC(filters.endDate, true);
+    const end = new Date(`${filters.endDate}T23:59:59Z`);
+    end.setUTCDate(end.getUTCDate() + 1);
+    params.endDateTime = end.toISOString().replace(/\.\d{3}Z$/, 'Z');
   }
 
   return params;
@@ -188,24 +212,28 @@ export async function fetchMusicEvents(
     ...buildFilterParams(filters),
   };
 
-  if (keyword) {
-    params.keyword = keyword;
-  } else if (filters?.genre) {
-    params.keyword = filters.genre;
+  if (keyword?.trim()) {
+    params.keyword = keyword.trim();
   }
 
   const data = await tmGet<EventsResponse>('/events.json', params);
   const events = data._embedded?.events ?? [];
 
-  const genreFiltered = events.filter((event) =>
-    eventMatchesGenre(event, filters?.genre ?? ''),
+  const filtered = events.filter(
+    (event) =>
+      eventMatchesGenre(event, filters?.genre ?? '') &&
+      eventMatchesDateRange(
+        event,
+        filters?.startDate ?? '',
+        filters?.endDate ?? '',
+      ),
   );
 
-  return keyword
-    ? genreFiltered.filter((event) =>
+  return keyword?.trim()
+    ? filtered.filter((event) =>
         eventMatchesByArtistOrTitle(event, keyword),
       )
-    : genreFiltered;
+    : filtered;
 }
 
 interface SuggestionsResponse {
@@ -255,8 +283,14 @@ export async function fetchMusicEventsByAttraction(
 
   const events = data._embedded?.events ?? [];
 
-  return events.filter((event) =>
-    eventMatchesGenre(event, filters?.genre ?? ''),
+  return events.filter(
+    (event) =>
+      eventMatchesGenre(event, filters?.genre ?? '') &&
+      eventMatchesDateRange(
+        event,
+        filters?.startDate ?? '',
+        filters?.endDate ?? '',
+      ),
   );
 }
 
