@@ -43,7 +43,13 @@ export function Filter({
       return;
     }
 
-    onApply({ city, startDate, endDate, genre });
+    setIsGenreOpen(false);
+    onApply({
+      city: city.trim(),
+      startDate,
+      endDate,
+      genre,
+    });
     onClick();
   };
 
