@@ -16,3 +16,13 @@ CREATE TABLE account_genre (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (account_id, genre)
 );
+
+
+CREATE TABLE account_artist (
+    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+    artist_id VARCHAR(50) NOT NULL,
+    artist_name VARCHAR(255) NOT NULL,
+    image_url TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (account_id, artist_id)
+);
