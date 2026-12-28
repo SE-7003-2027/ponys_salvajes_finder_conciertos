@@ -9,46 +9,15 @@ import {
   fetchMusicSuggestions,
   type TicketmasterAttraction,
 } from '../services/ticketmaster';
+import { normalizeArtists, type FavoriteArtist } from '../utils/artists';
 
 const API_BASE_URL = 'http://localhost:3000';
 const ARTIST_SEARCH_DEBOUNCE_MS = 400;
 const MIN_ARTIST_QUERY_LENGTH = 2;
 
-export interface FavoriteArtist {
-  id: string;
-  name: string;
-  imageUrl: string | null;
-}
-
 interface FavoriteArtistsCardProps {
   initialArtists: FavoriteArtist[];
   onUnauthorized: () => void;
-}
-
-// Normalize and deduplicate favorite artists returned by the backend
-export function normalizeArtists(artists: unknown): FavoriteArtist[] {
-  if (!Array.isArray(artists)) return [];
-
-  const uniqueById = new Map<string, FavoriteArtist>();
-
-  for (const item of artists) {
-    if (!item || typeof item !== 'object') continue;
-    const candidate = item as Record<string, unknown>;
-    const id = typeof candidate.id === 'string' ? candidate.id.trim() : '';
-    const name = typeof candidate.name === 'string' ? candidate.name.trim() : '';
-    if (!id || !name) continue;
-
-    const imageUrl =
-      typeof candidate.imageUrl === 'string' && candidate.imageUrl.trim()
-        ? candidate.imageUrl.trim()
-        : null;
-
-    if (!uniqueById.has(id)) {
-      uniqueById.set(id, { id, name, imageUrl });
-    }
-  }
-
-  return [...uniqueById.values()];
 }
 
 // Pick the preferred thumbnail URL from a Ticketmaster attraction
@@ -99,55 +68,48 @@ export function FavoriteArtistsCard({
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
-  // Keep local state in sync when initialArtists updates from the parent
-  useEffect(() => {
-    setSavedArtists(initialArtists);
-    setSelectedArtists(initialArtists);
-  }, [initialArtists]);
-
   // Search music artists/bands on Ticketmaster when the debounced query changes
   useEffect(() => {
     const trimmed = debouncedArtistQuery.trim();
-
     if (trimmed.length < MIN_ARTIST_QUERY_LENGTH) {
-      setArtistResults([]);
-      setArtistSearching(false);
-      setArtistSearchError('');
       return;
     }
 
     let isCancelled = false;
-    setArtistSearching(true);
-    setArtistSearchError('');
+    const searchTimeout = window.setTimeout(() => {
+      setArtistSearching(true);
+      setArtistSearchError('');
 
-    fetchMusicSuggestions(trimmed)
-      .then(({ attractions }) => {
-        if (isCancelled) return;
+      fetchMusicSuggestions(trimmed)
+        .then(({ attractions }) => {
+          if (isCancelled) return;
 
-        const uniqueById = new Map<string, TicketmasterAttraction>();
-        for (const attraction of attractions) {
-          if (attraction.id && !uniqueById.has(attraction.id)) {
-            uniqueById.set(attraction.id, attraction);
+          const uniqueById = new Map<string, TicketmasterAttraction>();
+          for (const attraction of attractions) {
+            if (attraction.id && !uniqueById.has(attraction.id)) {
+              uniqueById.set(attraction.id, attraction);
+            }
           }
-        }
 
-        setArtistResults([...uniqueById.values()]);
-      })
-      .catch((error) => {
-        console.error('Error searching artists:', error);
-        if (!isCancelled) {
-          setArtistResults([]);
-          setArtistSearchError('Could not search artists right now.');
-        }
-      })
-      .finally(() => {
-        if (!isCancelled) {
-          setArtistSearching(false);
-        }
-      });
+          setArtistResults([...uniqueById.values()]);
+        })
+        .catch((error) => {
+          console.error('Error searching artists:', error);
+          if (!isCancelled) {
+            setArtistResults([]);
+            setArtistSearchError('Could not search artists right now.');
+          }
+        })
+        .finally(() => {
+          if (!isCancelled) {
+            setArtistSearching(false);
+          }
+        });
+    }, 0);
 
     return () => {
       isCancelled = true;
+      window.clearTimeout(searchTimeout);
     };
   }, [debouncedArtistQuery]);
 
@@ -261,8 +223,9 @@ export function FavoriteArtistsCard({
       (artist) => !savedArtists.some((saved) => saved.id === artist.id),
     );
 
-  const showArtistDropdown =
-    isArtistDropdownOpen && artistQuery.trim().length >= MIN_ARTIST_QUERY_LENGTH;
+  const isQueryTooShort = artistQuery.trim().length < MIN_ARTIST_QUERY_LENGTH;
+  const showArtistDropdown = isArtistDropdownOpen && !isQueryTooShort;
+  const visibleResults = isQueryTooShort ? [] : artistResults;
 
   return (
     <section className="bg-surface border border-line rounded-xl p-6 flex flex-col gap-5">
@@ -290,7 +253,13 @@ export function FavoriteArtistsCard({
             type="text"
             value={artistQuery}
             onChange={(e) => {
-              setArtistQuery(e.target.value);
+              const nextValue = e.target.value;
+              setArtistQuery(nextValue);
+              if (nextValue.trim().length < MIN_ARTIST_QUERY_LENGTH) {
+                setArtistResults([]);
+                setArtistSearching(false);
+                setArtistSearchError('');
+              }
               setIsArtistDropdownOpen(true);
             }}
             onFocus={() => {
@@ -318,6 +287,8 @@ export function FavoriteArtistsCard({
               onClick={() => {
                 setArtistQuery('');
                 setArtistResults([]);
+                setArtistSearching(false);
+                setArtistSearchError('');
                 setIsArtistDropdownOpen(false);
               }}
               aria-label="Clear artist search"
@@ -349,12 +320,12 @@ export function FavoriteArtistsCard({
               <p className="text-xs font-mono text-red-400 px-3 py-2">
                 {artistSearchError}
               </p>
-            ) : artistResults.length === 0 ? (
+            ) : visibleResults.length === 0 ? (
               <p className="text-xs font-mono text-gray-500 px-3 py-2">
-                No music artists found for "{artistQuery.trim()}".
+                No music artists found for &ldquo;{artistQuery.trim()}&rdquo;.
               </p>
             ) : (
-              artistResults.map((attraction) => {
+              visibleResults.map((attraction) => {
                 const isAdded = selectedArtists.some(
                   (item) => item.id === attraction.id,
                 );
