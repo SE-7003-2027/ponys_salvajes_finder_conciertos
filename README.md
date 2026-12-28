@@ -113,9 +113,10 @@ Detailed planning is documented in [`USM.md`](/USM.md).
    npm install
    npm run dev
    ```
-   Run the server unit tests anytime with:
+      Run the unit tests anytime with:
    ```bash
-   cd server && npm test
+   cd server && npm test   # server
+   cd client && npm test   # client
    ```
 
    > ⚠️ **Important for Spotify Login:** 
