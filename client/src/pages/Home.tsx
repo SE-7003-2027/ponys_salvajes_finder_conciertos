@@ -81,12 +81,12 @@ export function Home() {
   useEffect(() => {
     let isMounted = true;
 
-    setLoading(true);
-
     const shouldSearch =
       debouncedQuery.trim().length >= MIN_QUERY_LENGTH;
 
     const loadEvents = async () => {
+      setLoading(true);
+
       try {
         let results: Concert[];
 
@@ -118,10 +118,11 @@ export function Home() {
       }
     };
 
-    loadEvents();
+    const timerId = window.setTimeout(loadEvents, 0);
 
     return () => {
       isMounted = false;
+      window.clearTimeout(timerId);
     };
   }, [debouncedQuery, filters, hasFilters]);
 
