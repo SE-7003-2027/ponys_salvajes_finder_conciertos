@@ -69,8 +69,6 @@ export function useGenres() {
 
   useEffect(() => {
     if (cachedGenres) {
-      setGenres(cachedGenres);
-      setLoading(false);
       return;
     }
 
