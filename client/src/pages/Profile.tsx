@@ -2,11 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { IoArrowBackOutline, IoCheckmarkOutline } from 'react-icons/io5';
 import { useGenres } from '../hooks/useGenres';
-import {
-  FavoriteArtistsCard,
-  normalizeArtists,
-  type FavoriteArtist,
-} from '../components/FavoriteArtistsCard';
+import { FavoriteArtistsCard } from '../components/FavoriteArtistsCard';
+import { normalizeArtists, type FavoriteArtist } from '../utils/artists';
+
 
 const API_BASE_URL = 'http://localhost:3000';
 
