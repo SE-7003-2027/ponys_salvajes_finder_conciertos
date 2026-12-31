@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { IoHeart } from 'react-icons/io5';
 import { Navbar } from '../components/Navbar';
 import { ConcertGrid } from '../components/ConcertGrid';
 import { PersonalizedRecommendations } from '../components/PersonalizedRecommendations';
@@ -16,6 +18,7 @@ import {
 } from '../services/ticketmaster';
 
 import { useDebounce } from '../hooks/useDebounce';
+import { useWishlist } from '../hooks/useWishlist';
 
 import type { SearchSuggestion } from '../components/SearchBar';
 import type { Concert } from '../types/concert';
@@ -39,6 +42,9 @@ export function Home() {
     endDate: '',
     genre: '',
   });
+
+  const { upcoming, past } = useWishlist();
+  const totalSaved = upcoming.length + past.length;
 
   const debouncedQuery = useDebounce(query, SEARCH_DEBOUNCE_MS);
 
@@ -220,31 +226,52 @@ export function Home() {
             </div>
           </div>
 
-          {/* Estado de conexión de Spotify. */}
-          {isSpotifyLinked ? (
-            <div className="
-              px-4 py-2 rounded-lg
-              bg-[#1DB954]/20 border border-[#1DB954]
-              text-[#1DB954] font-bold text-sm
-              flex items-center gap-2
-            ">
-              <span>✓</span>
-              Spotify Connected
-            </div>
-          ) : (
-            <button
-              onClick={handleSpotifyLink}
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to="/wishlist"
               className="
                 px-4 py-2 rounded-lg
-                bg-[#1DB954] hover:bg-[#1ed760]
-                text-black font-bold text-sm
-                transition-colors shadow-md
-                flex items-center gap-2 cursor-pointer
+                border border-line bg-surface-raised
+                hover:border-accent hover:text-accent
+                text-white font-semibold text-sm
+                transition-colors flex items-center gap-2
               "
             >
-              Link Spotify Account
-            </button>
-          )}
+              <IoHeart className="h-4 w-4 text-accent" />
+              <span>Wishlist</span>
+              {totalSaved > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-accent/20 text-accent text-xs font-bold">
+                  {totalSaved}
+                </span>
+              )}
+            </Link>
+
+            {/* Estado de conexión de Spotify. */}
+            {isSpotifyLinked ? (
+              <div className="
+                px-4 py-2 rounded-lg
+                bg-[#1DB954]/20 border border-[#1DB954]
+                text-[#1DB954] font-bold text-sm
+                flex items-center gap-2
+              ">
+                <span>✓</span>
+                Spotify Connected
+              </div>
+            ) : (
+              <button
+                onClick={handleSpotifyLink}
+                className="
+                  px-4 py-2 rounded-lg
+                  bg-[#1DB954] hover:bg-[#1ed760]
+                  text-black font-bold text-sm
+                  transition-colors shadow-md
+                  flex items-center gap-2 cursor-pointer
+                "
+              >
+                Link Spotify Account
+              </button>
+            )}
+          </div>
         </header>
 
         <PersonalizedRecommendations

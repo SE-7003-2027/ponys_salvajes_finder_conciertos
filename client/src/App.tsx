@@ -4,20 +4,23 @@ import { Artist } from './pages/Artist';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
 import { SpotifyCallback } from './pages/SpotifyCallback';
+import { Wishlist } from './pages/Wishlist';
+import { WishlistProvider } from './hooks/useWishlist';
 
 export function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Login />} />
-        <Route path="/register" element={<Register />} />
-        <Route path="/home" element={<Home />} />
-        <Route path="/artist/:id" element={<Artist />} />
-        <Route path="/login" element={<Login />} />
-        
-        {/* New route to handle the redirect from Spotify */}
-        <Route path="/spotify/callback" element={<SpotifyCallback />} />
-      </Routes>
+      <WishlistProvider>
+        <Routes>
+          <Route path="/" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/home" element={<Home />} />
+          <Route path="/artist/:id" element={<Artist />} />
+          <Route path="/wishlist" element={<Wishlist />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/spotify/callback" element={<SpotifyCallback />} />
+        </Routes>
+      </WishlistProvider>
     </BrowserRouter>
   );
 }
