@@ -5,6 +5,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const artistsRouter = require('./routes/artists');
+const createSavedEventsRouter = require('./routes/saved-events');
 const crypto = require('crypto'); // Native Node.js module for encryption
 
 const app = express();
@@ -22,6 +23,9 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD,
   port: 5432,
 });
+
+// Saved events wishlist
+app.use('/api/saved-events', createSavedEventsRouter(pool));
 
 // --- Encryption Utilities ---
 // Ensure this key is defined in your server/.env file (must be exactly 32 bytes for AES-256)

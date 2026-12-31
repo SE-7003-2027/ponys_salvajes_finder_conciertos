@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { useState } from 'react';
 import { SaveToWishlistButton } from './SaveToWishlistButton';
+import { useWishlist } from '../hooks/useWishlist';
 import type { Concert } from '../types/concert';
 
 interface ConcertCardProps {
@@ -8,7 +8,9 @@ interface ConcertCardProps {
 }
 
 export function ConcertCard({ concert }: ConcertCardProps) {
-  const [saved, setSaved] = useState(false);
+  const { isSaved, isPending, toggleSaved } = useWishlist();
+  const saved = isSaved(concert.id);
+  const pending = isPending(concert.id);
 
   const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     `${concert.venue}${concert.address || concert.city}`
@@ -16,7 +18,6 @@ export function ConcertCard({ concert }: ConcertCardProps) {
 
   return (
     <li className="bg-surface border border-line rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-gray-500 transition-all shadow-lg hover:shadow-2xl overflow-hidden">
-
       {concert.imageUrl && (
         <div className="w-full h-36 rounded-lg overflow-hidden bg-surface-raised">
           <img
@@ -37,7 +38,9 @@ export function ConcertCard({ concert }: ConcertCardProps) {
             →
           </span>
         </Link>
-        <p className="text-xs text-gray-400 font-medium">{concert.venue} ({concert.city})</p>
+        <p className="text-xs text-gray-400 font-medium">
+          {concert.venue} ({concert.city})
+        </p>
 
         {concert.address && (
           <a
@@ -61,9 +64,13 @@ export function ConcertCard({ concert }: ConcertCardProps) {
             {concert.priceRange}
           </p>
         )}
+
         <SaveToWishlistButton
           saved={saved}
-          onToggle={() => setSaved((value) => !value)}
+          disabled={pending}
+          onToggle={() => {
+            void toggleSaved(concert);
+          }}
         />
       </div>
 
