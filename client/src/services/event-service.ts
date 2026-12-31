@@ -1,7 +1,7 @@
 import { readCache, writeCache } from './cache';
 import { INITIAL_MOCK_CONCERTS } from '../mocks/concerts.mock';
 import { fetchMusicEvents, fetchMusicEventsByAttraction, fetchMusicSuggestions,
-         eventMatchesByArtistOrTitle, mapEvents, type EventFilters, } from './ticketmaster';
+         mapEvents, type EventFilters, } from './ticketmaster';
 import type { Concert } from '../types/concert';
 
 const CACHE_KEY = 'recommended_concerts_cache';
