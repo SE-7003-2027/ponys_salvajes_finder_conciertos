@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { IoFilterOutline, IoCloseOutline } from 'react-icons/io5';
 import type { EventFilters } from '../services/ticketmaster';
+import { useGenres, type GenreItem } from '../hooks/useGenres';
 
 interface FilterProps {
   onClick: () => void;
@@ -13,31 +14,25 @@ export function Filter({
   onApply,
   isOpen = false,
 }: FilterProps) {
+  // Load music genres from the backend (Ticketmaster-backed with fallback)
+  const { genres } = useGenres();
+
+  // Prepend the search-only "All genres" option
+  const genreOptions: readonly GenreItem[] = useMemo(
+    () => [{ value: '', label: 'All genres' }, ...genres],
+    [genres],
+  );
+
+  // Toggle for the nested genre dropdown
   const [isGenreOpen, setIsGenreOpen] = useState(false);
+
+  // Local filter field states
   const [city, setCity] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [genre, setGenre] = useState('');
 
-  const genreOptions = [
-    { value: '', label: 'All genres' },
-    { value: 'alternative', label: 'Alternative' },
-    { value: 'blues', label: 'Blues' },
-    { value: 'classical', label: 'Classical' },
-    { value: 'country', label: 'Country' },
-    { value: 'dance/electronic', label: 'Dance / Electronic' },
-    { value: 'folk', label: 'Folk' },
-    { value: 'hip-hop/rap', label: 'Hip-Hop / Rap' },
-    { value: 'jazz', label: 'Jazz' },
-    { value: 'latin', label: 'Latin' },
-    { value: 'metal', label: 'Metal' },
-    { value: 'pop', label: 'Pop' },
-    { value: 'r&b', label: 'R&B' },
-    { value: 'reggae', label: 'Reggae' },
-    { value: 'rock', label: 'Rock' },
-    { value: 'world', label: 'World' },
-  ];
-
+  // Validate date range, apply trimmed filters, and close the dialog
   const handleApply = () => {
     if (startDate && endDate && startDate > endDate) {
       return;
@@ -53,6 +48,7 @@ export function Filter({
     onClick();
   };
 
+  // Reset all filter fields and notify the parent immediately
   const handleClear = () => {
     setCity('');
     setStartDate('');
@@ -70,6 +66,7 @@ export function Filter({
 
   return (
     <div className="relative inline-flex items-start shrink-0">
+      {/* Toggle button for the filters popover */}
       <button
         type="button"
         onClick={onClick}
@@ -94,6 +91,7 @@ export function Filter({
         <span>Filters</span>
       </button>
 
+      {/* Filters dialog */}
       {isOpen && (
         <div
           role="dialog"
@@ -105,6 +103,7 @@ export function Filter({
             flex flex-col gap-3
           "
         >
+          {/* Dialog header */}
           <div className="flex items-center justify-between border-b border-line pb-2">
             <span className="font-mono text-sm text-white">
               Filters
@@ -126,6 +125,7 @@ export function Filter({
             </button>
           </div>
 
+          {/* City filter input */}
           <label className="flex flex-col gap-1 text-xs text-gray-400 font-mono">
             City
             <input
@@ -140,6 +140,7 @@ export function Filter({
             />
           </label>
 
+          {/* Start date filter input */}
           <div className="flex flex-col gap-1 text-xs text-gray-400 font-mono">
             <label htmlFor="start-date">Start date</label>
 
@@ -158,6 +159,7 @@ export function Filter({
             </div>
           </div>
 
+          {/* End date filter input */}
           <div className="flex flex-col gap-1 text-xs text-gray-400 font-mono">
             <label htmlFor="end-date">End date</label>
 
@@ -199,6 +201,7 @@ export function Filter({
               </span>
             </button>
 
+            {/* Dropdown list of Ticketmaster-backed genre options */}
             {isGenreOpen && (
               <div
                 className="
@@ -230,6 +233,7 @@ export function Filter({
             )}
           </div>
 
+          {/* Clear and apply action buttons */}
           <div className="flex gap-2 pt-1">
             <button
               type="button"
@@ -244,8 +248,8 @@ export function Filter({
               onClick={handleApply}
               disabled={!!startDate && !!endDate && startDate > endDate}
               className="
-                flex-1 rounded-lg p-2 font-mono text-xs text-white bg-brand hover:bg-brand
-                disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer
+                flex-1 rounded-lg p-2 font-mono text-xs text-white bg-brand hover:bg-brand-hover
+                transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer
               "
             >
               Apply

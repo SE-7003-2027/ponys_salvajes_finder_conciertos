@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
 import { ConcertGrid } from '../components/ConcertGrid';
 import { PersonalizedRecommendations } from '../components/PersonalizedRecommendations';
@@ -17,7 +18,6 @@ import {
 
 import { useDebounce } from '../hooks/useDebounce';
 
-import type { SearchSuggestion } from '../components/SearchBar';
 import type { Concert } from '../types/concert';
 
 const SEARCH_DEBOUNCE_MS = 400;
@@ -27,9 +27,6 @@ export function Home() {
   const [concerts, setConcerts] = useState<Concert[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
-
-  const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
-  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -44,18 +41,14 @@ export function Home() {
 
   const hasFilters = Object.values(filters).some(Boolean);
 
-  const handleSuggestionsChange = useCallback(
-    (next: SearchSuggestion[], isLoading: boolean) => {
-      setSuggestions(next);
-      setSuggestionsLoading(isLoading);
-    },
-    [],
-  );
+  // Keep a stable no-op callback so Navbar suggestions stay in its dropdown
+  // without overriding the main concert grid
+  const handleSuggestionsChange = useCallback(() => {}, []);
 
-  // Estado de conexión con Spotify.
+  // Spotify connection status
   const [isSpotifyLinked, setIsSpotifyLinked] = useState(false);
 
-  // Verificar si el usuario tiene Spotify vinculado.
+  // Check whether the user has a linked Spotify account
   useEffect(() => {
     const checkSpotifyStatus = async () => {
       const token = localStorage.getItem('token');
@@ -84,38 +77,28 @@ export function Home() {
     checkSpotifyStatus();
   }, []);
 
-  // Buscar conciertos según el texto y los filtros seleccionados.
+  // Fetch concerts based on the search query and selected filters
   useEffect(() => {
-    // Si no hay filtros y existen sugerencias,
-    // dejamos que SearchBar muestre sus resultados.
-    if (
-      !hasFilters &&
-      (suggestions.length > 0 || suggestionsLoading)
-    ) {
-      setLoading(false);
-      return;
-    }
-
     let isMounted = true;
-
-    setLoading(true);
 
     const shouldSearch =
       debouncedQuery.trim().length >= MIN_QUERY_LENGTH;
 
     const loadEvents = async () => {
+      setLoading(true);
+
       try {
         let results: Concert[];
 
         if (shouldSearch) {
-          // Búsqueda por artista o nombre del concierto.
+          // Search by artist or concert name
           results = await searchEvents(debouncedQuery, filters);
         } else if (hasFilters) {
-          // Búsqueda únicamente con filtros.
+          // Filter-only search
           const rawEvents = await fetchMusicEvents(undefined, filters);
           results = mapEvents(rawEvents);
         } else {
-          // Recomendaciones normales.
+          // Default recommended events
           results = await getRecommendedEvents();
         }
 
@@ -135,37 +118,15 @@ export function Home() {
       }
     };
 
-    loadEvents();
+    const timerId = window.setTimeout(loadEvents, 0);
 
     return () => {
       isMounted = false;
+      window.clearTimeout(timerId);
     };
-  }, [
-    debouncedQuery,
-    suggestions.length,
-    suggestionsLoading,
-    filters,
-    hasFilters,
-  ]);
+  }, [debouncedQuery, filters, hasFilters]);
 
-  // Convertir las sugerencias de eventos a Concert.
-  const suggestionConcerts: Concert[] = suggestions
-    .filter(
-      (s): s is { kind: 'event'; item: any } =>
-        s.kind === 'event',
-    )
-    .map((s) => mapEvents([s.item])[0]);
-
-  // Las sugerencias no deben reemplazar resultados filtrados.
-  const showSuggestionGrid =
-    !hasFilters &&
-    (suggestions.length > 0 || suggestionsLoading);
-
-  const gridConcerts = showSuggestionGrid
-    ? suggestionConcerts
-    : concerts;
-
-  // Vincular cuenta de Spotify.
+  // Redirect to Spotify OAuth to link the account
   const handleSpotifyLink = () => {
     const clientId = import.meta.env.VITE_SPOTIFY_CLIENT_ID;
 
@@ -220,31 +181,48 @@ export function Home() {
             </div>
           </div>
 
-          {/* Estado de conexión de Spotify. */}
-          {isSpotifyLinked ? (
-            <div className="
-              px-4 py-2 rounded-lg
-              bg-[#1DB954]/20 border border-[#1DB954]
-              text-[#1DB954] font-bold text-sm
-              flex items-center gap-2
-            ">
-              <span>✓</span>
-              Spotify Connected
-            </div>
-          ) : (
-            <button
-              onClick={handleSpotifyLink}
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Link to user profile and manual music preferences */}
+            <Link
+              to="/profile"
               className="
                 px-4 py-2 rounded-lg
-                bg-[#1DB954] hover:bg-[#1ed760]
-                text-black font-bold text-sm
-                transition-colors shadow-md
-                flex items-center gap-2 cursor-pointer
+                bg-surface/50 hover:bg-gray-500/10
+                border border-line
+                text-white font-semibold text-sm
+                transition-colors
+                flex items-center gap-2
               "
             >
-              Link Spotify Account
-            </button>
-          )}
+              Profile
+            </Link>
+
+            {/* Spotify connection status */}
+            {isSpotifyLinked ? (
+              <div className="
+                px-4 py-2 rounded-lg
+                bg-[#1DB954]/20 border border-[#1DB954]
+                text-[#1DB954] font-bold text-sm
+                flex items-center gap-2
+              ">
+                <span>✓</span>
+                Spotify Connected
+              </div>
+            ) : (
+              <button
+                onClick={handleSpotifyLink}
+                className="
+                  px-4 py-2 rounded-lg
+                  bg-[#1DB954] hover:bg-[#1ed760]
+                  text-black font-bold text-sm
+                  transition-colors shadow-md
+                  flex items-center gap-2 cursor-pointer
+                "
+              >
+                Link Spotify Account
+              </button>
+            )}
+          </div>
         </header>
 
         <PersonalizedRecommendations
@@ -254,15 +232,15 @@ export function Home() {
           }
         />
 
-        {/* Resultados de conciertos. */}
-        {loading || (!hasFilters && suggestionsLoading) ? (
+        {/* Concert results */}
+        {loading ? (
           <div className="
             text-center py-10
             font-mono text-gray-400
           ">
             Looking for real concerts...
           </div>
-        ) : gridConcerts.length === 0 ? (
+        ) : concerts.length === 0 ? (
           <div className="
             text-center py-10
             font-mono text-gray-500
@@ -272,7 +250,7 @@ export function Home() {
               : 'No recommended concerts available at the moment.'}
           </div>
         ) : (
-          <ConcertGrid concerts={gridConcerts} />
+          <ConcertGrid concerts={concerts} />
         )}
       </div>
     </main>
